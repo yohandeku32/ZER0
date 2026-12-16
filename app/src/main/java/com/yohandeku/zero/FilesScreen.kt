@@ -17,10 +17,33 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+
+@Composable
+private fun RowScope.Tile(title: String, value: String, icon: ImageVector, active: Boolean,
+                          enabled: Boolean, onClick: () -> Unit) {
+    val accent = MaterialTheme.colorScheme.primary
+    Surface(onClick = onClick, enabled = enabled,
+        modifier = Modifier.weight(1f).heightIn(min = 106.dp),
+        shape = RoundedCornerShape(18.dp),
+        color = if (active) Color(0xFF343D30) else Color(0xFF303336),
+        border = if (active) BorderStroke(1.dp, accent) else null) {
+        Column(Modifier.padding(horizontal = 15.dp, vertical = 12.dp)) {
+            Icon(icon, null, Modifier.size(24.dp), tint = accent)
+            Spacer(Modifier.height(6.dp))
+            Text(value, fontWeight = FontWeight.Bold, fontSize = 21.sp, color = Color.White)
+            Text(title, color = Color(0xFFD1D1D4), fontSize = 14.sp)
+        }
+    }
+}
 
 @Composable
 fun FileDashboard(
-    locked: Boolean,
+    locked: Boolean, cacheValue: String, cacheOpen: Boolean, showCache: (Boolean) -> Unit,
     content: @Composable (Boolean, Long, Boolean, () -> Unit, LazyListScope.() -> Unit) -> Unit
 ) {
     val ctx = LocalContext.current
@@ -72,32 +95,40 @@ fun FileDashboard(
     val totals = remember(groups) { groups.mapValues { (_, rows) -> rows.sumOf { it.bytes } } }
     val disabled = locked || busy
     content(busy, totals.values.sum(), picks.isNotEmpty(), { runScan() }) {
-        if (!access) {
-            item("grant-files") {
-                TextButton({ explain = true }, enabled = !disabled, modifier = Modifier.fillMaxWidth()) {
-                    Text("Aktifkan pemindaian berkas")
+        item("dashboard-grid") {
+            fun toggle(kind: Kind) {
+                if (!access) { explain = true; return }
+                showCache(false)
+                expanded = if (expanded == kind) null else kind
+            }
+            fun amount(kind: Kind) = when {
+                !access -> "Beri akses"
+                busy -> "…"
+                report == null -> "Scan ulang"
+                kind == Kind.EMPTY -> "${groups[kind]?.size ?: 0} folder"
+                else -> sizeText(totals[kind] ?: 0L)
+            }
+            Column(Modifier.padding(vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Tile("Cache aplikasi", cacheValue, Icons.Outlined.Layers, cacheOpen, !disabled) {
+                        expanded = null
+                        showCache(!cacheOpen)
+                    }
+                    Tile("File sementara", amount(Kind.TEMP), Icons.Outlined.Schedule,
+                        expanded == Kind.TEMP, !disabled) { toggle(Kind.TEMP) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Tile("Sampah", amount(Kind.BIN), Icons.Outlined.Delete,
+                        expanded == Kind.BIN, !disabled) { toggle(Kind.BIN) }
+                    Tile("Folder kosong", amount(Kind.EMPTY), Icons.Outlined.Folder,
+                        expanded == Kind.EMPTY, !disabled) { toggle(Kind.EMPTY) }
                 }
             }
-        } else {
+        }
+        if (access && !cacheOpen) {
             for (kind in Kind.entries) {
                 val group = groups[kind].orEmpty()
-                val open = expanded == kind
-                item("heading-$kind") {
-                    Row(Modifier.fillMaxWidth().clickable(enabled = !disabled) {
-                        expanded = if (open) null else kind
-                    }.padding(horizontal = 8.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(when(kind) {
-                            Kind.BIN -> "Sampah"
-                            Kind.TEMP -> "File sementara"
-                            Kind.EMPTY -> "Folder kosong"
-                        }, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
-                        Text(if (busy) "…" else if (kind == Kind.EMPTY) "${group.size} folder"
-                            else "${group.size} • ${sizeText(totals[kind] ?: 0L)}", fontSize = 14.sp)
-                        Text(if (open) "  −" else "  +", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                }
-                if (open) {
+                if (expanded == kind) {
                     item("hint-$kind") {
                         Text(if (group.isEmpty()) "Tidak ada kandidat." else when (kind) {
                             Kind.BIN -> "Berkas di sampah mungkin masih bisa dipulihkan."

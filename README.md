@@ -3,7 +3,7 @@
 Pembersih cache Android dengan Kotlin dan Jetpack Compose. Android 10+, JDK 17, SDK 35, Gradle 8.11.1.
 
 ## Unduhan
-[APK v0.3.0](https://github.com/yohandeku32/ZER0/releases/download/v0.3.0/ZER0-v0.3.0.apk)
+[APK v0.4.0](https://github.com/yohandeku32/ZER0/releases/download/v0.4.0/ZER0-v0.4.0.apk)
 
 Rilis awal ini memakai kunci sementara dari runner. Jika tanda tangan berbeda, copot versi sebelumnya terlebih dahulu. Untuk penandatanganan berkelanjutan, atur secret ZERO_KEYSTORE_BASE64 (PKCS12, alias zero) dan ZERO_STORE_PASSWORD sebelum rilis berikutnya.
 
@@ -22,6 +22,6 @@ Pembersihan massal memerlukan izin root dan dukungan perintah cache-only dari An
 - Pada perangkat uji pilih satu aplikasi berisi cache, konfirmasi dan periksa data utama tetap ada. Periksa juga hasil saat perintah tidak tersedia.
 
 ## Berkas
-Ketuk Aktifkan pemindaian berkas di dashboard. Tombol Scan ulang di dalam lingkaran memeriksa cache dan berkas sesuai izin. Total mencakup semua kandidat, sedangkan tombol bawah menunjukkan tindakan untuk pilihan saat ini. Fitur opsional ini memerlukan akses penyimpanan bersama utama (Android 11+ memakai akses semua file). Berfungsi tanpa izin penggunaan aplikasi dan tanpa root. Tidak memindai kartu SD tambahan, Android, direktori privat atau direktori tersembunyi biasa. Deteksi sampah memakai pola nama seperti .Trash, .recyclebin dan .trashed-<angka>-*. Tidak semua tempat sampah galeri dapat diakses. Temp dibatasi pada .tmp dan .temp yang tidak berubah minimal 7 hari. Ini perkiraan, bukan bukti file sudah tidak diperlukan.
+Ketuk kartu File sementara, Sampah atau Folder kosong untuk memberi akses berkas dan membuka detailnya. Kartu Cache aplikasi menampilkan daftar aplikasi. Tombol Scan ulang di dalam lingkaran memeriksa cache dan berkas sesuai izin. Total mencakup semua kandidat, sedangkan tombol bawah menunjukkan tindakan untuk pilihan saat ini. Fitur opsional ini memerlukan akses penyimpanan bersama utama (Android 11+ memakai akses semua file). Berfungsi tanpa izin penggunaan aplikasi dan tanpa root. Tidak memindai kartu SD tambahan, Android, direktori privat atau direktori tersembunyi biasa. Deteksi sampah memakai pola nama seperti .Trash, .recyclebin dan .trashed-<angka>-*. Tidak semua tempat sampah galeri dapat diakses. Temp dibatasi pada .tmp dan .temp yang tidak berubah minimal 7 hari. Ini perkiraan, bukan bukti file sudah tidak diperlukan.
 
 Semua kategori awalnya tidak dipilih. Periksa jalur, ukuran dan tanggal. Penghapusan permanen memeriksa ulang metadata dan tidak menghapus folder secara rekursif. Pindai ulang setelah pembersihan untuk menemukan folder yang baru kosong.

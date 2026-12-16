@@ -1,0 +1,8 @@
+<resources>
+    <color name="charcoal">#212427</color>
+    <color name="lime">#ACF84C</color>
+    <style name="Theme.Zero" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/charcoal</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+</resources>

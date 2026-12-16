@@ -1,0 +1,131 @@
+package com.yohandeku.zero
+
+import android.app.*
+import android.app.usage.StorageStatsManager
+import android.content.Intent
+import android.graphics.Bitmap
+import android.os.Process
+import androidx.compose.runtime.*
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.*
+import java.util.concurrent.TimeUnit
+
+data class Entry(val pkg: String, val label: String, val bytes: Long, val icon: Bitmap)
+enum class Phase { ACCESS, SCAN, READY, CLEAN }
+
+class CacheModel(private val app: Application) : AndroidViewModel(app) {
+    var phase by mutableStateOf(Phase.ACCESS)
+        private set
+    var rows by mutableStateOf(emptyList<Entry>())
+        private set
+    var selected by mutableStateOf(emptySet<String>())
+        private set
+    var message by mutableStateOf<String?>(null)
+    var manual by mutableStateOf(false)
+    var remaining by mutableLongStateOf(0L)
+    val total by derivedStateOf { rows.sumOf { it.bytes } }
+    val chosen by derivedStateOf { rows.sumOf { if (it.pkg in selected) it.bytes else 0L } }
+    private val pm = app.packageManager
+    private val user = Process.myUserHandle()
+
+    fun toggle(pkg: String) {
+        if (phase == Phase.READY)
+            selected = if (pkg in selected) selected - pkg else selected + pkg
+    }
+
+    fun selectAll() {
+        if (phase == Phase.READY)
+            selected = if (selected.size == rows.size) emptySet() else rows.map { it.pkg }.toSet()
+    }
+
+    fun scan() {
+        if (phase == Phase.CLEAN || phase == Phase.SCAN) return
+        val ops = app.getSystemService(AppOpsManager::class.java)
+        if (ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName)
+            != AppOpsManager.MODE_ALLOWED) {
+            phase = Phase.ACCESS
+            rows = emptyList()
+            selected = emptySet()
+            return
+        }
+        phase = Phase.SCAN
+        viewModelScope.launch {
+            val before = rows.map { it.pkg }.toSet()
+            val old = selected
+            var skipped = 0
+            val results = runCatching {
+                withContext(Dispatchers.IO) {
+                    val stats = app.getSystemService(StorageStatsManager::class.java)
+                    val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    val px = (40 * app.resources.displayMetrics.density).toInt()
+                    pm.queryIntentActivities(query, 0).map { it.activityInfo.applicationInfo }
+                        .distinctBy { it.packageName }.filter { it.uid != Process.myUid() }
+                        .mapNotNull { info ->
+                            ensureActive()
+                            runCatching {
+                                val pkg = info.packageName
+                                if (pm.getPackagesForUid(info.uid)?.size != 1) return@mapNotNull null
+                                val bytes = stats.queryStatsForPackage(info.storageUuid, pkg, user).cacheBytes
+                                if (bytes <= 0) return@mapNotNull null
+                                Entry(pkg, info.loadLabel(pm).toString(), bytes, info.loadIcon(pm).toBitmap(px, px))
+                            }.onFailure { skipped++ }.getOrNull()
+                        }.sortedByDescending { it.bytes }
+                }
+            }
+            ensureActive()
+            results.onSuccess { list ->
+                rows = list
+                selected = list.map { it.pkg }.filter { it !in before || it in old }.toSet()
+                if (skipped > 0) message = "$skipped aplikasi tidak dapat dibaca."
+            }.onFailure { message = "Pemindaian gagal. Periksa akses penggunaan." }
+            phase = Phase.READY
+        }
+    }
+
+    private fun root(command: String): String? = runCatching {
+        val proc = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
+        try {
+            if (!proc.waitFor(30, TimeUnit.SECONDS) || proc.exitValue() != 0) null
+            else proc.inputStream.bufferedReader().use { it.readText().trim() }
+        } finally { proc.destroyForcibly() }
+    }.getOrNull()
+
+    fun clean() {
+        if (phase != Phase.READY || selected.isEmpty()) return
+        val queue = rows.filter { it.pkg in selected }
+        remaining = chosen
+        phase = Phase.CLEAN
+        viewModelScope.launch {
+            val uid = Process.myUid() / 100000
+            val supported = withContext(Dispatchers.IO) {
+                root("id -u") == "0" &&
+                    root("/system/bin/pm help | /system/bin/grep -F -- '--cache-only'")?.contains("--cache-only") == true
+            }
+            if (!supported) {
+                phase = Phase.READY
+                manual = true
+                return@launch
+            }
+            val done = mutableSetOf<String>()
+            for (item in queue) {
+                ensureActive()
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val info = pm.getApplicationInfo(item.pkg, 0)
+                        info.uid != Process.myUid() && pm.getPackagesForUid(info.uid)?.singleOrNull() == item.pkg &&
+                            root(cacheCommand(item.pkg, uid)) == "Success"
+                    }.getOrDefault(false)
+                }
+                if (ok) done.add(item.pkg)
+                remaining -= item.bytes
+            }
+            delay(500)
+            rows = rows.filterNot { it.pkg in done }
+            selected = selected - done
+            phase = Phase.READY
+            message = "Berhasil: ${done.size} dari ${queue.size} aplikasi. Pindai ulang untuk cek cache terkini."
+        }
+    }
+}

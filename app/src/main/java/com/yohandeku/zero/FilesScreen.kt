@@ -19,7 +19,10 @@ import androidx.compose.ui.unit.*
 import kotlinx.coroutines.*
 
 @Composable
-fun FilesScreen(close: () -> Unit) {
+fun FileDashboard(
+    locked: Boolean,
+    content: @Composable (Boolean, Long, Boolean, () -> Unit, LazyListScope.() -> Unit) -> Unit
+) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     fun granted() = if (Build.VERSION.SDK_INT >= 30) Environment.isExternalStorageManager()
@@ -28,7 +31,8 @@ fun FilesScreen(close: () -> Unit) {
     var report by remember { mutableStateOf<Report?>(null) }
     var busy by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
-    var tab by remember { mutableStateOf(Kind.BIN) }
+    var expanded by remember { mutableStateOf<Kind?>(null) }
+    var explain by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf(false) }
     val picks = remember { mutableStateMapOf<Candidate, Boolean>() }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { access = granted() }
@@ -37,7 +41,7 @@ fun FilesScreen(close: () -> Unit) {
     fun runScan(batch: List<Candidate> = emptyList()) {
         if (busy) return
         access = granted()
-        if (!access) { report = null; picks.clear(); return }
+        if (!access) { note = ""; report = null; picks.clear(); return }
         busy = true
         note = if (batch.isEmpty()) "Memindai…" else "Menghapus dan memindai ulang…"
         scope.launch {
@@ -52,7 +56,6 @@ fun FilesScreen(close: () -> Unit) {
                     scanner.scan()
                 }
                 report = result
-                if (batch.isEmpty()) tab = result.items.firstOrNull()?.kind ?: Kind.BIN
                 note = (if (batch.isEmpty()) "" else "Dihapus: $removed/${batch.size}. ") +
                     "${result.items.size} kandidat • ${result.skipped} gagal dibaca"
             } catch (e: CancellationException) { throw e }
@@ -64,54 +67,46 @@ fun FilesScreen(close: () -> Unit) {
         }
     }
     LaunchedEffect(access) { if (access && report == null) runScan() }
-    BackHandler { if (!busy) close() }
-    Column(Modifier.safeDrawingPadding().fillMaxSize().padding(horizontal = 18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            TextButton(close, enabled = !busy) { Text("‹ Kembali") }
-            Text("Berkas", Modifier.weight(1f), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            if (access) TextButton({ runScan() }, enabled = !busy) { Text("Pindai ulang") }
-        }
+
+    val groups = remember(report) { report?.items.orEmpty().groupBy { it.kind } }
+    val totals = remember(groups) { groups.mapValues { (_, rows) -> rows.sumOf { it.bytes } } }
+    val disabled = locked || busy
+    content(busy, totals.values.sum(), picks.isNotEmpty(), { runScan() }) {
         if (!access) {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Pindai penyimpanan bersama", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(14.dp))
-                Text("ZER0 perlu akses berkas untuk mencari isi folder sampah, file .tmp dan .temp yang tidak berubah selama 7 hari, serta folder kosong. Izin ini luas dan memungkinkan pembacaan serta penghapusan berkas. Semua diproses di perangkat. Tidak ada yang dipilih otomatis.")
-                Spacer(Modifier.height(16.dp))
-                Button({
-                    if (Build.VERSION.SDK_INT >= 30) {
-                        runCatching { launcher.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                            Uri.parse("package:${ctx.packageName}"))) }.onFailure {
-                            runCatching { launcher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
-                                .onFailure { note = "Buka Pengaturan → Akses semua file → ZER0." }
-                        }
-                    } else legacy.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
-                }, Modifier.fillMaxWidth()) { Text("Atur akses berkas") }
-                Text(note)
-            }
-        } else {
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            Text(note, fontSize = 14.sp)
-            val all = report?.items.orEmpty()
-            val groups = remember(all) { all.groupBy { it.kind } }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Kind.entries.forEach { k ->
-                    FilterChip(selected = k == tab, onClick = { tab = k }, label = {
-                        Text("${k.title} ${groups[k]?.size ?: 0}", fontSize = 12.sp)
-                    }, colors = FilterChipDefaults.filterChipColors(selectedContainerColor = MaterialTheme.colorScheme.primary,
-                        selectedLabelColor = MaterialTheme.colorScheme.background))
+            item("grant-files") {
+                TextButton({ explain = true }, enabled = !disabled, modifier = Modifier.fillMaxWidth()) {
+                    Text("Aktifkan pemindaian berkas")
                 }
             }
-            Text(when(tab) {
-                Kind.BIN -> "Periksa sebelum menghapus. File di sampah mungkin masih bisa dipulihkan."
-                Kind.TEMP -> "Tidak berubah ≥ 7 hari. File sementara mungkin masih dipakai."
-                Kind.EMPTY -> "Folder kosong tidak membebaskan ruang file."
-            }, fontSize = 14.sp)
-            val rows = groups[tab].orEmpty()
-            key(tab) {
-                LazyColumn(Modifier.weight(1f)) {
-                    if (!busy && rows.isEmpty()) item { Text("Tidak ada kandidat.", Modifier.padding(vertical = 20.dp)) }
-                    items(rows, key = { it.relative }) { item ->
-                        Row(Modifier.fillMaxWidth().clickable(enabled = !busy) {
+        } else {
+            for (kind in Kind.entries) {
+                val group = groups[kind].orEmpty()
+                val open = expanded == kind
+                item("heading-$kind") {
+                    Row(Modifier.fillMaxWidth().clickable(enabled = !disabled) {
+                        expanded = if (open) null else kind
+                    }.padding(horizontal = 8.dp).heightIn(min = 50.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(when(kind) {
+                            Kind.BIN -> "Sampah"
+                            Kind.TEMP -> "File sementara"
+                            Kind.EMPTY -> "Folder kosong"
+                        }, Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                        Text(if (busy) "…" else if (kind == Kind.EMPTY) "${group.size} folder"
+                            else "${group.size} • ${sizeText(totals[kind] ?: 0L)}", fontSize = 14.sp)
+                        Text(if (open) "  −" else "  +", color = MaterialTheme.colorScheme.primary, fontSize = 20.sp)
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
+                if (open) {
+                    item("hint-$kind") {
+                        Text(if (group.isEmpty()) "Tidak ada kandidat." else when (kind) {
+                            Kind.BIN -> "Berkas di sampah mungkin masih bisa dipulihkan."
+                            Kind.TEMP -> "Tidak berubah ≥ 7 hari. File mungkin masih dipakai."
+                            Kind.EMPTY -> "Folder kosong tidak membebaskan ruang file."
+                        }, Modifier.padding(8.dp), fontSize = 14.sp)
+                    }
+                    items(group, key = { "file:" + it.relative }) { item ->
+                        Row(Modifier.fillMaxWidth().clickable(enabled = !disabled) {
                             if (item in picks) picks.remove(item) else picks[item] = true
                         }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
@@ -125,12 +120,34 @@ fun FilesScreen(close: () -> Unit) {
                     }
                 }
             }
-            Button({ confirm = true }, Modifier.fillMaxWidth().padding(vertical = 12.dp).height(54.dp),
-                enabled = !busy && picks.isNotEmpty()) {
-                Text("Tinjau ${picks.size} pilihan • ${sizeText(picks.keys.sumOf { it.bytes })}")
-            }
+
+            if (note.isNotBlank() && (note.startsWith("Dihapus") || report?.skipped != 0))
+                item("file-status") { Text(note, fontSize = 13.sp) }
         }
     }
+    if (picks.isNotEmpty()) {
+        Button({ confirm = true }, Modifier.fillMaxWidth().padding(vertical = 14.dp).height(56.dp),
+            enabled = !disabled) {
+            Text("Tinjau ${picks.size} berkas/folder • ${sizeText(picks.keys.sumOf { it.bytes })}")
+        }
+    }
+    if (explain) AlertDialog(onDismissRequest = { explain = false },
+        title = { Text("Akses berkas") },
+        text = { Text("Untuk mencari sampah, file sementara dan folder kosong, ZER0 memerlukan akses luas untuk membaca dan menghapus berkas di penyimpanan bersama. Pemindaian dilakukan di perangkat. Tidak ada berkas yang dipilih otomatis. $note") },
+        dismissButton = { TextButton({ explain = false }) { Text("Batal") } },
+        confirmButton = {
+            TextButton({
+                explain = false
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        runCatching { launcher.launch(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:${ctx.packageName}"))) }.onFailure {
+                            runCatching { launcher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                                .onFailure { note = "Buka Pengaturan → Akses semua file → ZER0." }
+                        }
+                    } else legacy.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+
+            }) { Text("Atur akses") }
+        })
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Hapus permanen ${picks.size} item?") },
         text = { Column {

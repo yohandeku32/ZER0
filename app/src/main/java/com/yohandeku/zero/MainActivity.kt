@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -74,11 +75,6 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
         }
         return
     }
-    var showFiles by remember { mutableStateOf(false) }
-    if (showFiles) {
-        FilesScreen { showFiles = false }
-        return
-    }
     val manualMode = m.mode == Mode.MANUAL
     var menu by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(0) }
@@ -102,20 +98,27 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
     }
     val bytes = if (manualMode) m.total else if (m.phase == Phase.CLEAN) m.remaining else m.chosen
     Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp)) {
+        FileDashboard(m.phase == Phase.CLEAN || m.phase == Phase.SCAN) { filesBusy, fileBytes, reviewing, scanFiles, fileRows ->
+        val scanning = filesBusy || m.phase == Phase.SCAN
+        val idle = !scanning && m.phase != Phase.CLEAN
+        val rescan: () -> Unit = {
+            if (idle) {
+                m.scan()
+                scanFiles()
+            }
+        }
         Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Image(painterResource(R.drawable.mark), null, Modifier.width(43.dp))
             Spacer(Modifier.width(10.dp))
             Text("ZER0", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-            TextButton({ showFiles = true }, enabled = m.phase != Phase.CLEAN) { Text("Berkas") }
             Box {
-                IconButton(onClick = { menu = true }) {
+                IconButton(onClick = { menu = true }, enabled = idle) {
                     Icon(Icons.Outlined.Settings, "Pengaturan", Modifier.size(30.dp))
                 }
                 DropdownMenu(menu, { menu = false }) {
                     DropdownMenuItem({ Text("Mode: ${m.mode?.title}") },
                         { menu = false; changing = true }, enabled = ready || m.phase == Phase.ACCESS)
-                    DropdownMenuItem({ Text("Pindai ulang") }, { menu = false; m.scan() }, enabled = ready)
                     if (!manualMode) DropdownMenuItem({ Text(if (rows.size == m.selected.size) "Batalkan semua" else "Pilih semua") },
                         { menu = false; m.selectAll() }, enabled = ready)
                     DropdownMenuItem({ Text("Akses penggunaan") }, { menu = false; settings(null) }, enabled = ready || m.phase == Phase.ACCESS)
@@ -139,15 +142,16 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                 }
             }
             Column(Modifier.fillMaxSize().nestedScroll(connection), horizontalAlignment = Alignment.CenterHorizontally) {
-                Gauge(height - with(LocalDensity.current) { offset.toDp() }, bytes, m.total, m.phase)
-                when (m.phase) {
-                    Phase.ACCESS -> Text("Aktifkan akses penggunaan untuk ZER0 agar ukuran cache dapat dibaca.",
-                        Modifier.padding(20.dp), color = muted)
-                    Phase.SCAN -> Text("Memindai aplikasi…", Modifier.padding(20.dp), color = muted)
-                    else -> {
+                val cleaning = m.phase == Phase.CLEAN
+                Gauge(height - with(LocalDensity.current) { offset.toDp() },
+                    if (cleaning) bytes else m.total + fileBytes, m.total + fileBytes,
+                    if (scanning) Phase.SCAN else if (cleaning) Phase.CLEAN else Phase.READY, rescan)
+                LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                    fileRows()
+                    item("cache-header") {
                         Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 8.dp),
                             verticalAlignment = Alignment.CenterVertically) {
-                            Text("${rows.size} aplikasi", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("Cache aplikasi • ${sizeText(m.total)}", fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Box {
                                 IconButton(onClick = { sorting = true }) {
                                     Canvas(Modifier.size(25.dp).semantics { contentDescription = "Urutkan" }) {
@@ -172,8 +176,13 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                                 }
                             }
                         }
-                        if (rows.isEmpty()) Text("Tidak ada cache yang terdeteksi", color = muted)
-                        LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
+                        when (m.phase) {
+                            Phase.ACCESS -> Text("Aktifkan akses penggunaan untuk memindai cache aplikasi.", color = muted)
+                            Phase.READY -> if (rows.isEmpty()) Text("Tidak ada cache yang terdeteksi", color = muted)
+                            else -> Unit
+                        }
+                    }
+                    if (ready || m.phase == Phase.CLEAN) {
                             items(rows, key = { it.pkg }) { item ->
                                 val checked = item.pkg in m.selected
                                 Row(Modifier.fillMaxWidth().semantics { if (!manualMode) selected = checked }.combinedClickable(enabled = ready,
@@ -196,25 +205,25 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                         }
                     }
                 }
-            }
             SnackbarHost(snack, Modifier.align(Alignment.BottomCenter))
         }
-        Button(onClick = {
+        if (!reviewing) Button(onClick = {
             when {
                 m.phase == Phase.ACCESS -> settings(null)
-                rows.isEmpty() -> m.scan()
+                rows.isEmpty() -> rescan()
                 manualMode -> m.manual = true
                 else -> confirm = true
             }
-        }, enabled = m.phase == Phase.ACCESS || ready && (rows.isEmpty() || bytes > 0),
+        }, enabled = idle && (m.phase == Phase.ACCESS || ready && (rows.isEmpty() || bytes > 0)),
             modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp).height(56.dp)) {
             Text(when (m.phase) {
-                Phase.ACCESS -> "Berikan akses"
+                Phase.ACCESS -> "Aktifkan akses cache"
                 Phase.CLEAN -> "Membersihkan…"
                 Phase.SCAN -> "Memindai…"
-                Phase.READY -> if (rows.isEmpty()) "Pindai ulang" else if (manualMode) "Cara hapus cache" else "Bersihkan ${sizeText(bytes)}"
-            }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                Phase.READY -> if (rows.isEmpty()) "Pindai ulang" else if (manualMode) "Cara hapus cache" else "Bersihkan cache ${sizeText(bytes)}"
+            }, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         }
+    }
     }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Bersihkan ${m.selected.size} aplikasi?") },
@@ -228,14 +237,14 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
 }
 
 @Composable
-private fun Gauge(side: Dp, bytes: Long, total: Long, phase: Phase) {
+private fun Gauge(side: Dp, bytes: Long, total: Long, phase: Phase, rescan: () -> Unit) {
     val scanning = phase == Phase.SCAN
     val value by animateFloatAsState(bytes.toFloat(), tween(if (phase == Phase.CLEAN) 280 else 430), label = "Ukuran")
     val progress = animateFloatAsState(if (total == 0L) 0f else bytes.toFloat() / total,
         tween(380), label = "Pilihan")
     val rotation = if (scanning) rememberInfiniteTransition(label = "Pindai").animateFloat(
         0f, 360f, infiniteRepeatable(tween(1450, easing = LinearEasing)), label = "Putaran") else null
-    val compact = side < 184.dp
+    val compact = side < 200.dp * LocalDensity.current.fontScale
     Box(Modifier.size(side).padding(6.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val radius = size.minDimension / 2
@@ -255,15 +264,23 @@ private fun Gauge(side: Dp, bytes: Long, total: Long, phase: Phase) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             val label = if (phase == Phase.ACCESS) "—" else if (scanning) "…" else sizeText(if (value == bytes.toFloat()) bytes else value.toLong())
             val digits = label.substringBefore(' ')
-            val font = (side.value * (if (compact) .105f else .165f) * minOf(1f, 4f / digits.length)).sp
-            Row(verticalAlignment = Alignment.Bottom) {
+            val font = (side.value * (if (compact) .105f else .143f) * minOf(1f, 4f / digits.length)).sp
+            if (!compact || phase != Phase.READY) Row(verticalAlignment = Alignment.Bottom) {
                 Text(digits, fontSize = font, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                     modifier = Modifier.alignByBaseline())
                 if (!scanning && phase != Phase.ACCESS) Text(" " + label.substringAfter(' '), fontSize = font * .60f,
                     fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
             }
-            if (!compact) Text(if (phase == Phase.CLEAN) "Sisa antrean" else "Cache aplikasi",
-                color = muted, fontSize = (side.value * .068f).sp, fontWeight = FontWeight.Medium)
+            if (!compact) Text(if (phase == Phase.CLEAN) "Sisa antrean" else if (scanning) "Memindai…" else "Cache & berkas",
+                color = muted, fontSize = (side.value * .059f).sp, fontWeight = FontWeight.Medium)
+            if (phase == Phase.READY) {
+                if (compact) IconButton(rescan) { Icon(Icons.Default.Refresh, "Scan ulang", tint = lime) }
+                else TextButton(rescan) {
+                    Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Scan ulang", fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

@@ -65,6 +65,16 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Home(m: CacheModel, settings: (String?) -> Unit) {
+    var changing by remember { mutableStateOf(false) }
+    if (m.mode == null || changing) {
+        androidx.activity.compose.BackHandler(enabled = changing) { changing = false }
+        Intro(m.mode) {
+            m.choose(it)
+            changing = false
+        }
+        return
+    }
+    val manualMode = m.mode == Mode.MANUAL
     var menu by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(0) }
     var sorting by remember { mutableStateOf(false) }
@@ -85,7 +95,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
             else -> m.rows
         }
     }
-    val bytes = if (m.phase == Phase.CLEAN) m.remaining else m.chosen
+    val bytes = if (manualMode) m.total else if (m.phase == Phase.CLEAN) m.remaining else m.chosen
     Column(Modifier.safeDrawingPadding().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().height(58.dp).padding(start = 8.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -97,8 +107,10 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                     Icon(Icons.Outlined.Settings, "Pengaturan", Modifier.size(30.dp))
                 }
                 DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Mode: ${m.mode?.title}") },
+                        { menu = false; changing = true }, enabled = ready || m.phase == Phase.ACCESS)
                     DropdownMenuItem({ Text("Pindai ulang") }, { menu = false; m.scan() }, enabled = ready)
-                    DropdownMenuItem({ Text(if (rows.size == m.selected.size) "Batalkan semua" else "Pilih semua") },
+                    if (!manualMode) DropdownMenuItem({ Text(if (rows.size == m.selected.size) "Batalkan semua" else "Pilih semua") },
                         { menu = false; m.selectAll() }, enabled = ready)
                     DropdownMenuItem({ Text("Akses penggunaan") }, { menu = false; settings(null) }, enabled = ready || m.phase == Phase.ACCESS)
                     DropdownMenuItem({ Text("Cara manual") }, { menu = false; m.manual = true })
@@ -158,8 +170,8 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                             items(rows, key = { it.pkg }) { item ->
                                 val checked = item.pkg in m.selected
-                                Row(Modifier.fillMaxWidth().semantics { selected = checked }.combinedClickable(enabled = ready,
-                                    onClick = { m.toggle(item.pkg) }, onLongClickLabel = "Info aplikasi",
+                                Row(Modifier.fillMaxWidth().semantics { if (!manualMode) selected = checked }.combinedClickable(enabled = ready,
+                                    onClick = { if (manualMode) settings(item.pkg) else m.toggle(item.pkg) }, onLongClickLabel = "Info aplikasi",
                                     onLongClick = { settings(item.pkg) }).padding(horizontal = 8.dp).heightIn(min = 54.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
                                     Image(remember(item.icon) { item.icon.asImageBitmap() }, null, Modifier.size(36.dp))
@@ -168,7 +180,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(sizeText(item.bytes), color = muted, fontSize = 16.sp)
                                     Spacer(Modifier.width(20.dp))
-                                    Box(Modifier.size(25.dp).then(if (checked) Modifier.background(lime, CircleShape)
+                                    if (manualMode) Text("›", color = lime, fontSize = 24.sp) else Box(Modifier.size(25.dp).then(if (checked) Modifier.background(lime, CircleShape)
                                         else Modifier.border(1.5.dp, muted, CircleShape)), contentAlignment = Alignment.Center) {
                                         if (checked) Icon(Icons.Default.Check, "Dipilih", Modifier.size(18.dp), tint = dark)
                                     }
@@ -185,6 +197,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
             when {
                 m.phase == Phase.ACCESS -> settings(null)
                 rows.isEmpty() -> m.scan()
+                manualMode -> m.manual = true
                 else -> confirm = true
             }
         }, enabled = m.phase == Phase.ACCESS || ready && (rows.isEmpty() || bytes > 0),
@@ -193,7 +206,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                 Phase.ACCESS -> "Berikan akses"
                 Phase.CLEAN -> "Membersihkan…"
                 Phase.SCAN -> "Memindai…"
-                Phase.READY -> if (rows.isEmpty()) "Pindai ulang" else "Bersihkan ${sizeText(bytes)}"
+                Phase.READY -> if (rows.isEmpty()) "Pindai ulang" else if (manualMode) "Cara hapus cache" else "Bersihkan ${sizeText(bytes)}"
             }, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         }
     }
@@ -204,7 +217,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
         dismissButton = { TextButton({ confirm = false }) { Text("Batal") } })
     if (m.manual) AlertDialog(onDismissRequest = { m.manual = false },
         title = { Text("Pembersihan manual") },
-        text = { Text("Pembersihan massal memerlukan root dan dukungan cache-only. Tekan lama aplikasi, buka Penyimpanan & cache, lalu pilih Hapus cache. Hindari Hapus penyimpanan.") },
+        text = { Text("Pembersihan massal memerlukan root dan dukungan cache-only. Ketuk aplikasi di mode Non-root atau tekan lama di mode Root, buka Penyimpanan & cache, lalu pilih Hapus cache. Hindari Hapus penyimpanan.") },
         confirmButton = { TextButton({ m.manual = false }) { Text("Mengerti") } })
 }
 
@@ -245,6 +258,45 @@ private fun Gauge(side: Dp, bytes: Long, total: Long, phase: Phase) {
             }
             if (!compact) Text(if (phase == Phase.CLEAN) "Sisa antrean" else "Cache aplikasi",
                 color = muted, fontSize = (side.value * .068f).sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@Composable
+private fun Intro(current: Mode?, proceed: (Mode) -> Unit) {
+    var choice by remember { mutableStateOf(current) }
+    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+        .padding(horizontal = 24.dp, vertical = 32.dp)) {
+        Image(painterResource(R.drawable.mark), null, Modifier.width(64.dp))
+        Spacer(Modifier.height(28.dp))
+        Text("ZER0", fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
+        Text("Pilih mode pembersihan", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(24.dp))
+        Mode.entries.forEach { mode ->
+            val active = choice == mode
+            val shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp)
+            Surface(onClick = { choice = mode }, shape = shape,
+                color = if (active) Color(0xFF30392B) else Color(0xFF2B2F33),
+                border = BorderStroke(1.dp, if (active) lime else Color(0xFF464A4D)),
+                modifier = Modifier.fillMaxWidth().semantics { selected = active }) {
+                Row(Modifier.padding(18.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(mode.title, fontSize = 20.sp, color = if (active) lime else Color.White,
+                            fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(6.dp))
+                        Text(mode.detail, color = muted, fontSize = 15.sp, lineHeight = 21.sp)
+                    }
+                    RadioButton(selected = active, onClick = null, modifier = Modifier.padding(start = 12.dp))
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+        Text("Kedua mode memakai akses penggunaan untuk membaca ukuran cache. Kamu bisa mengganti mode di Pengaturan.",
+            color = muted, fontSize = 14.sp, lineHeight = 20.sp)
+        Spacer(Modifier.height(28.dp))
+        Button(onClick = { choice?.let(proceed) }, enabled = choice != null,
+            modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Text("Lanjutkan", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
     }
 }

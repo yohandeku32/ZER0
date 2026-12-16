@@ -16,6 +16,17 @@ data class Entry(val pkg: String, val label: String, val bytes: Long, val icon: 
 enum class Phase { ACCESS, SCAN, READY, CLEAN }
 
 class CacheModel(private val app: Application) : AndroidViewModel(app) {
+    private val prefs = app.getSharedPreferences("intro", 0)
+    var mode by mutableStateOf(Mode.entries.find { it.name == prefs.getString("mode", null) })
+        private set
+
+    fun choose(next: Mode) {
+        if (phase == Phase.CLEAN || phase == Phase.SCAN) return
+        prefs.edit().putString("mode", next.name).apply()
+        mode = next
+        if (phase == Phase.ACCESS) scan()
+    }
+
     var phase by mutableStateOf(Phase.ACCESS)
         private set
     var rows by mutableStateOf(emptyList<Entry>())
@@ -41,6 +52,7 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
     }
 
     fun scan() {
+        if (mode == null) return
         if (phase == Phase.CLEAN || phase == Phase.SCAN) return
         val ops = requireNotNull(app.getSystemService(AppOpsManager::class.java))
         if (ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName)
@@ -93,7 +105,7 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
     }.getOrNull()
 
     fun clean() {
-        if (phase != Phase.READY || selected.isEmpty()) return
+        if (phase != Phase.READY || !canClean(mode, selected.size)) return
         val queue = rows.filter { it.pkg in selected }
         remaining = chosen
         phase = Phase.CLEAN

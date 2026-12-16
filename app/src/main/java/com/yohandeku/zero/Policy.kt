@@ -13,3 +13,10 @@ fun cacheCommand(pkg: String, user: Int): String {
     require(user >= 0 && Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+").matches(pkg))
     return "/system/bin/pm clear --cache-only --user $user $pkg"
 }
+
+enum class Mode(val title: String, val detail: String) {
+    MANUAL("Non-root", "Ketuk aplikasi untuk membuka Info aplikasi, lalu pilih Penyimpanan & cache → Hapus cache. Tanpa izin root."),
+    ROOT("Root", "Bersihkan beberapa aplikasi sekaligus. ZER0 meminta izin root saat kamu mengonfirmasi pembersihan.")
+}
+
+fun canClean(mode: Mode?, count: Int) = mode == Mode.ROOT && count > 0

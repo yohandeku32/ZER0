@@ -4,6 +4,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class PolicyTest {
+    @Test fun modeGate() {
+        assertFalse(canClean(null, 5))
+        assertFalse(canClean(Mode.MANUAL, 5))
+        assertFalse(canClean(Mode.ROOT, 0))
+        assertTrue(canClean(Mode.ROOT, 1))
+    }
     @Test fun cacheOnly() {
         assertEquals("/system/bin/pm clear --cache-only --user 10 com.example.app", cacheCommand("com.example.app",10))
         for (bad in listOf("", "--user", "com.app;id", "com.app\nid", "a.b c"))

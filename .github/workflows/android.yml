@@ -21,3 +21,56 @@ jobs:
           name: ZER0-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+  package:
+    if: github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release ZER0 v0.2.0'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew :app:assembleRelease
+      - name: Sign and verify
+        env:
+          KEY_DATA: ${{ secrets.ZERO_KEYSTORE_BASE64 }}
+          KEY_PASS: ${{ secrets.ZERO_STORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          key="$RUNNER_TEMP/zero.p12"
+          trap 'rm -f "$key"' EXIT
+          if [ -n "$KEY_DATA" ]; then
+            printf '%s' "$KEY_DATA" | base64 -d > "$key"
+          else
+            export KEY_PASS="$(openssl rand -hex 32)"
+            keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias zero -keyalg RSA -keysize 3072 -validity 10000 -storepass:env KEY_PASS -dname "CN=ZER0 v0.2.0"
+          fi
+          signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-key-alias zero --ks-pass env:KEY_PASS --out ZER0-v0.2.0.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs ZER0-v0.2.0.apk
+          sha256sum ZER0-v0.2.0.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: signed-apk
+          path: |
+            ZER0-v0.2.0.apk
+            SHA256SUMS.txt
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: signed-apk
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create v0.2.0 ZER0-v0.2.0.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ZER0 v0.2.0" --notes "Pilih Non-root untuk membuka Info aplikasi atau Root untuk membersihkan cache secara massal. Ubah mode lewat Pengaturan. Android 10+. Rilis ini memakai kunci sementara. Jika tanda tangan berbeda, copot versi lama sebelum memasang APK."
+          gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" --json url,assets

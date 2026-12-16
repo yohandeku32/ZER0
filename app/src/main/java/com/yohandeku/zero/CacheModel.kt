@@ -35,6 +35,9 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
         private set
     var message by mutableStateOf<String?>(null)
     var manual by mutableStateOf(false)
+    var report by mutableStateOf<Map<String, Measurement>?>(null)
+    var reportNames = emptyMap<String, String>()
+    var initial by mutableLongStateOf(0L)
     var remaining by mutableLongStateOf(0L)
     val total by derivedStateOf { rows.sumOf { it.bytes } }
     val chosen by derivedStateOf { rows.sumOf { if (it.pkg in selected) it.bytes else 0L } }
@@ -108,6 +111,7 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
         if (phase != Phase.READY || !canClean(mode, selected.size)) return
         val queue = rows.filter { it.pkg in selected }
         remaining = chosen
+        initial = chosen
         phase = Phase.CLEAN
         viewModelScope.launch {
             val profileId = Process.myUid() / 100_000 // Android PER_USER_RANGE
@@ -120,24 +124,55 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
                 manual = true
                 return@launch
             }
-            val done = mutableSetOf<String>()
-            for (item in queue) {
-                ensureActive()
-                val ok = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val info = pm.getApplicationInfo(item.pkg, 0)
-                        info.uid != Process.myUid() && pm.getPackagesForUid(info.uid)?.singleOrNull() == item.pkg &&
-                            root(cacheCommand(item.pkg, profileId)) == "Success"
-                    }.getOrDefault(false)
+            val stats = app.getSystemService(StorageStatsManager::class.java)
+            val labels = queue.associate { it.pkg to it.label }
+            initial = chosen
+            var first = true
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    verifyCache(
+                        packages = labels.keys.toList(),
+                        read = { pkg ->
+                            runCatching {
+                                val info = pm.getApplicationInfo(pkg, 0)
+                                stats?.queryStatsForPackage(info.storageUuid, pkg, user)?.cacheBytes
+                            }.getOrNull()
+                        },
+                        clear = { pkg ->
+                            runCatching {
+                                val info = pm.getApplicationInfo(pkg, 0)
+                                info.uid != Process.myUid() &&
+                                    pm.getPackagesForUid(info.uid)?.singleOrNull() == pkg &&
+                                    root(cacheCommand(pkg, profileId)) == "Success"
+                            }.getOrDefault(false)
+                        },
+                        settle = { delay(900) },
+                        progress = { sizes ->
+                            withContext(Dispatchers.Main.immediate) {
+                                remaining = queue.sumOf { sizes[it.pkg] ?: it.bytes }
+                                if (first) {
+                                    initial = remaining
+                                    first = false
+                                }
+                            }
+                        }
+                    )
                 }
-                if (ok) done.add(item.pkg)
-                remaining -= item.bytes
+                // Keep the previous value on a read error and mark it in the report.
+                rows = rows.mapNotNull { row ->
+                    val size = result[row.pkg]?.after ?: return@mapNotNull row
+                    if (size == 0L) null else row.copy(bytes = size)
+                }.sortedByDescending { it.bytes }
+                selected = selected.intersect(rows.map { it.pkg }.toSet())
+                reportNames = labels
+                report = result
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                message = "Verifikasi gagal. Scan ulang untuk memperbarui ukuran cache."
+            } finally {
+                phase = Phase.READY
             }
-            delay(500)
-            rows = rows.filterNot { it.pkg in done }
-            selected = selected - done
-            phase = Phase.READY
-            message = "Berhasil: ${done.size} dari ${queue.size} aplikasi. Pindai ulang untuk cek cache terkini."
         }
     }
 }

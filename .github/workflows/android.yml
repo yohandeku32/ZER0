@@ -22,7 +22,7 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
   package:
-    if: github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release ZER0 v0.4.0'
+    if: github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release ZER0 v0.5.0'
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -47,17 +47,17 @@ jobs:
             printf '%s' "$KEY_DATA" | base64 -d > "$key"
           else
             export KEY_PASS="$(openssl rand -hex 32)"
-            keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias zero -keyalg RSA -keysize 3072 -validity 10000 -storepass:env KEY_PASS -dname "CN=ZER0 v0.4.0"
+            keytool -genkeypair -storetype PKCS12 -keystore "$key" -alias zero -keyalg RSA -keysize 3072 -validity 10000 -storepass:env KEY_PASS -dname "CN=ZER0 v0.5.0"
           fi
           signer="$ANDROID_HOME/build-tools/35.0.0/apksigner"
-          "$signer" sign --ks "$key" --ks-key-alias zero --ks-pass env:KEY_PASS --out ZER0-v0.4.0.apk app/build/outputs/apk/release/app-release-unsigned.apk
-          "$signer" verify --verbose --print-certs ZER0-v0.4.0.apk
-          sha256sum ZER0-v0.4.0.apk > SHA256SUMS.txt
+          "$signer" sign --ks "$key" --ks-key-alias zero --ks-pass env:KEY_PASS --out ZER0-v0.5.0.apk app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --verbose --print-certs ZER0-v0.5.0.apk
+          sha256sum ZER0-v0.5.0.apk > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: signed-apk
           path: |
-            ZER0-v0.4.0.apk
+            ZER0-v0.5.0.apk
             SHA256SUMS.txt
   publish:
     needs: package
@@ -72,5 +72,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha256sum -c SHA256SUMS.txt
-          gh release create v0.4.0 ZER0-v0.4.0.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ZER0 v0.4.0" --notes "Dashboard Orbit dan Grid dengan empat kartu kategori. Scan ulang di tengah lingkaran memeriksa cache dan berkas sesuai izin. Buka kartu untuk melihat detail. Penghapusan berkas tetap memerlukan konfirmasi terpisah. Jika tanda tangan berbeda, copot versi sebelumnya."
-          gh release view v0.4.0 --repo "$GITHUB_REPOSITORY" --json url,assets
+          gh release create v0.5.0 ZER0-v0.5.0.apk SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "ZER0 v0.5.0" --notes "Verifikasi cache otomatis untuk mode Root. ZER0 membaca ulang cache pilihan, mencoba ulang maksimal dua kali jika masih terukur, dan melaporkan sisa serta kegagalan. Dashboard Orbit dan Grid tetap sama. Copot versi lama jika tanda tangan berbeda."
+          gh release view v0.5.0 --repo "$GITHUB_REPOSITORY" --json url,assets

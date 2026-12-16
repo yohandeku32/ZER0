@@ -150,7 +150,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
             Column(Modifier.fillMaxSize().nestedScroll(connection), horizontalAlignment = Alignment.CenterHorizontally) {
                 val cleaning = m.phase == Phase.CLEAN
                 Gauge(height - with(LocalDensity.current) { offset.toDp() },
-                    if (cleaning) bytes else m.total + fileBytes, m.total + fileBytes,
+                    if (cleaning) bytes else m.total + fileBytes, if (cleaning) m.initial else m.total + fileBytes,
                     if (scanning) Phase.SCAN else if (cleaning) Phase.CLEAN else Phase.READY, rescan)
                 LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                     fileRows()
@@ -232,9 +232,10 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
         }
     }
     }
+    m.report?.let { CacheReport(it, m.reportNames) { m.report = null } }
     if (confirm) AlertDialog(onDismissRequest = { confirm = false },
         title = { Text("Bersihkan ${m.selected.size} aplikasi?") },
-        text = { Text("ZER0 akan meminta akses root untuk membersihkan cache. Aplikasi mungkin perlu mengunduh ulang konten.") },
+        text = { Text("ZER0 akan membersihkan cache dengan root dan mengukur ulang hasilnya. Jika cache tersisa, ZER0 dapat mencoba lagi hingga dua kali. Aplikasi mungkin perlu mengunduh ulang konten.") },
         confirmButton = { TextButton({ confirm = false; m.clean() }) { Text("Bersihkan") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Batal") } })
     if (m.manual) AlertDialog(onDismissRequest = { m.manual = false },
@@ -278,7 +279,7 @@ private fun Gauge(side: Dp, bytes: Long, total: Long, phase: Phase, rescan: () -
                 if (!scanning && phase != Phase.ACCESS) Text(" " + label.substringAfter(' '), fontSize = font * .60f,
                     fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
             }
-            if (!compact) Text(if (phase == Phase.CLEAN) "Sisa antrean" else if (scanning) "Memindai…" else "Total terdeteksi",
+            if (!compact) Text(if (phase == Phase.CLEAN) "Cache pilihan" else if (scanning) "Memindai…" else "Total terdeteksi",
                 color = muted, fontSize = (side.value * .059f).sp, fontWeight = FontWeight.Medium)
             if (phase == Phase.READY) {
                 if (compact) IconButton(rescan) { Icon(Icons.Default.Refresh, "Scan ulang", tint = lime) }
@@ -330,4 +331,36 @@ private fun Intro(current: Mode?, proceed: (Mode) -> Unit) {
             Text("Lanjutkan", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
     }
+}
+
+@Composable
+private fun CacheReport(result: Map<String, Measurement>, names: Map<String, String>, close: () -> Unit) {
+    val measured = result.values.filter { it.known }
+    val before = measured.sumOf { it.before!! }
+    val after = measured.sumOf { it.after!! }
+    val issues = result.entries.filter { it.value.issue != null }
+    AlertDialog(onDismissRequest = close,
+        title = { Text("Hasil verifikasi cache") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 400.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Text("Cache pilihan terukur • ${measured.size}/${result.size} aplikasi")
+                    if (measured.isNotEmpty()) {
+                        Text("Awal: ${sizeText(before)}")
+                        Text(if (after > before) "Bertambah: ${sizeText(after - before)}"
+                            else "Berkurang: ${sizeText(before - after)}", fontWeight = FontWeight.Bold)
+                        Text("Tersisa: ${sizeText(after)}")
+                    }
+                    Text("Nol terverifikasi: ${measured.count { it.after == 0L }}")
+                    Text("Perintah gagal: ${result.values.count { it.failed }}")
+                    if (measured.size < result.size)
+                        Text("Pengukuran tidak lengkap tidak masuk total di atas. Jika ukuran akhir tidak terbaca, dashboard memakai angka sebelumnya.")
+                }
+                items(issues, key = { it.key }) { (pkg, value) ->
+                    Text(names[pkg] ?: pkg, fontWeight = FontWeight.Bold)
+                    Text("${value.issue} • ${value.before?.let(::sizeText) ?: "?"} → ${value.after?.let(::sizeText) ?: "?"}")
+                }
+                item { Text("Lingkaran dashboard juga mencakup berkas. Cache bisa terbentuk kembali saat aplikasi berjalan.") }
+            }
+        }, confirmButton = { TextButton(close) { Text("Tutup") } })
 }

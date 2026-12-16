@@ -20,3 +20,8 @@ Pembersihan massal memerlukan izin root dan dukungan perintah cache-only dari An
 - Ubah pilihan, urutkan, gulir turun dan kembali. Periksa total dan tombol tetap.
 - Batalkan konfirmasi dan tolak root. Pastikan tidak ada aplikasi yang dibersihkan.
 - Pada perangkat uji pilih satu aplikasi berisi cache, konfirmasi dan periksa data utama tetap ada. Periksa juga hasil saat perintah tidak tersedia.
+
+## Berkas
+Buka Berkas di samping Pengaturan. Fitur opsional ini memerlukan akses penyimpanan bersama utama (Android 11+ memakai akses semua file). Berfungsi tanpa izin penggunaan aplikasi dan tanpa root. Tidak memindai kartu SD tambahan, Android, direktori privat atau direktori tersembunyi biasa. Deteksi sampah memakai pola nama seperti .Trash, .recyclebin dan .trashed-<angka>-*. Tidak semua tempat sampah galeri dapat diakses. Temp dibatasi pada .tmp dan .temp yang tidak berubah minimal 7 hari. Ini perkiraan, bukan bukti file sudah tidak diperlukan.
+
+Semua kategori awalnya tidak dipilih. Periksa jalur, ukuran dan tanggal. Penghapusan permanen memeriksa ulang metadata dan tidak menghapus folder secara rekursif. Pindai ulang setelah pembersihan untuk menemukan folder yang baru kosong.

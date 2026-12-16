@@ -74,6 +74,11 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
         }
         return
     }
+    var showFiles by remember { mutableStateOf(false) }
+    if (showFiles) {
+        FilesScreen { showFiles = false }
+        return
+    }
     val manualMode = m.mode == Mode.MANUAL
     var menu by remember { mutableStateOf(false) }
     var sort by remember { mutableStateOf(0) }
@@ -102,6 +107,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
             Image(painterResource(R.drawable.mark), null, Modifier.width(43.dp))
             Spacer(Modifier.width(10.dp))
             Text("ZER0", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+            TextButton({ showFiles = true }, enabled = m.phase != Phase.CLEAN) { Text("Berkas") }
             Box {
                 IconButton(onClick = { menu = true }) {
                     Icon(Icons.Outlined.Settings, "Pengaturan", Modifier.size(30.dp))

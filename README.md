@@ -3,7 +3,7 @@
 Pembersih cache Android dengan Kotlin dan Jetpack Compose. Android 10+, JDK 17, SDK 35, Gradle 8.11.1.
 
 ## Unduhan
-[APK v0.2.0](https://github.com/yohandeku32/ZER0/releases/download/v0.2.0/ZER0-v0.2.0.apk)
+[APK v0.3.0](https://github.com/yohandeku32/ZER0/releases/download/v0.3.0/ZER0-v0.3.0.apk)
 
 Rilis awal ini memakai kunci sementara dari runner. Jika tanda tangan berbeda, copot versi sebelumnya terlebih dahulu. Untuk penandatanganan berkelanjutan, atur secret ZERO_KEYSTORE_BASE64 (PKCS12, alias zero) dan ZERO_STORE_PASSWORD sebelum rilis berikutnya.
 

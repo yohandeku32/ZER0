@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
@@ -103,7 +106,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
             }
         }
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-            val height = minOf(maxWidth * .81f, maxHeight * .49f)
+            val height = minOf(maxWidth * .795f, maxHeight * .42f)
             val limit = with(LocalDensity.current) { (height - 78.dp).coerceAtLeast(0.dp).toPx() }
             var offset by remember(limit, m.phase) { mutableFloatStateOf(0f) }
             val connection = remember(list, limit, m.phase) {
@@ -129,7 +132,20 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                             Text("${rows.size} aplikasi", fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Box {
                                 IconButton(onClick = { sorting = true }) {
-                                    Icon(Icons.Outlined.Sort, "Urutkan", Modifier.size(27.dp))
+                                    Canvas(Modifier.size(25.dp).semantics { contentDescription = "Urutkan" }) {
+                                        fun line(x: Float, y: Float, u: Float, v: Float) {
+                                            drawLine(Color.White, Offset(x,y) * (size.width/24f),
+                                                Offset(u,v) * (size.width/24f), size.width/16f, StrokeCap.Round)
+                                        }
+                                        line(2f,6f,12f,6f)
+                                        line(2f,12f,10f,12f)
+                                        line(2f,18f,8f,18f)
+                                        line(18f,4f,18f,20f)
+                                        for (x in listOf(15f,21f)) {
+                                            line(x,7f,18f,4f)
+                                            line(x,17f,18f,20f)
+                                        }
+                                    }
                                 }
                                 DropdownMenu(sorting, { sorting = false }) {
                                     listOf("Terbesar", "Terkecil", "Nama A–Z").forEachIndexed { i, name ->
@@ -142,7 +158,7 @@ private fun Home(m: CacheModel, settings: (String?) -> Unit) {
                         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
                             items(rows, key = { it.pkg }) { item ->
                                 val checked = item.pkg in m.selected
-                                Row(Modifier.fillMaxWidth().combinedClickable(enabled = ready,
+                                Row(Modifier.fillMaxWidth().semantics { selected = checked }.combinedClickable(enabled = ready,
                                     onClick = { m.toggle(item.pkg) }, onLongClickLabel = "Info aplikasi",
                                     onLongClick = { settings(item.pkg) }).padding(horizontal = 8.dp).heightIn(min = 54.dp),
                                     verticalAlignment = Alignment.CenterVertically) {
@@ -218,13 +234,13 @@ private fun Gauge(side: Dp, bytes: Long, total: Long, phase: Phase) {
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            val label = if (scanning) "…" else sizeText(if (value == bytes.toFloat()) bytes else value.toLong())
+            val label = if (phase == Phase.ACCESS) "—" else if (scanning) "…" else sizeText(if (value == bytes.toFloat()) bytes else value.toLong())
             val digits = label.substringBefore(' ')
             val font = (side.value * (if (compact) .105f else .165f) * minOf(1f, 4f / digits.length)).sp
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(digits, fontSize = font, fontWeight = FontWeight.ExtraBold, maxLines = 1,
                     modifier = Modifier.alignByBaseline())
-                if (!scanning) Text(" " + label.substringAfter(' '), fontSize = font * .60f,
+                if (!scanning && phase != Phase.ACCESS) Text(" " + label.substringAfter(' '), fontSize = font * .60f,
                     fontWeight = FontWeight.Bold, modifier = Modifier.alignByBaseline())
             }
             if (!compact) Text(if (phase == Phase.CLEAN) "Sisa antrean" else "Cache aplikasi",

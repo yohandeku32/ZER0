@@ -42,7 +42,7 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
 
     fun scan() {
         if (phase == Phase.CLEAN || phase == Phase.SCAN) return
-        val ops = app.getSystemService(AppOpsManager::class.java)
+        val ops = requireNotNull(app.getSystemService(AppOpsManager::class.java))
         if (ops.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName)
             != AppOpsManager.MODE_ALLOWED) {
             phase = Phase.ACCESS
@@ -57,7 +57,7 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
             var skipped = 0
             val results = runCatching {
                 withContext(Dispatchers.IO) {
-                    val stats = app.getSystemService(StorageStatsManager::class.java)
+                    val stats = requireNotNull(app.getSystemService(StorageStatsManager::class.java))
                     val query = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                     val px = (40 * app.resources.displayMetrics.density).toInt()
                     pm.queryIntentActivities(query, 0).map { it.activityInfo.applicationInfo }
@@ -98,7 +98,7 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
         remaining = chosen
         phase = Phase.CLEAN
         viewModelScope.launch {
-            val uid = Process.myUid() / 100000
+            val profileId = Process.myUid() / 100_000 // Android PER_USER_RANGE
             val supported = withContext(Dispatchers.IO) {
                 root("id -u") == "0" &&
                     root("/system/bin/pm help | /system/bin/grep -F -- '--cache-only'")?.contains("--cache-only") == true
@@ -115,7 +115,7 @@ class CacheModel(private val app: Application) : AndroidViewModel(app) {
                     runCatching {
                         val info = pm.getApplicationInfo(item.pkg, 0)
                         info.uid != Process.myUid() && pm.getPackagesForUid(info.uid)?.singleOrNull() == item.pkg &&
-                            root(cacheCommand(item.pkg, uid)) == "Success"
+                            root(cacheCommand(item.pkg, profileId)) == "Success"
                     }.getOrDefault(false)
                 }
                 if (ok) done.add(item.pkg)
